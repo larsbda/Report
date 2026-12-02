@@ -64,8 +64,7 @@ python3 -m http.server -d dist 8000                               # open http://
 - GitHub pauses scheduled workflows on public repos after 60 days without commits. If the report stops
   updating, push any commit or press "Run workflow".
 - If a feed or arXiv fails during a run, the previous run's items for that section are kept.
-- WSJ, FT and Die Zeit headlines open `https://archive.ph/newest/` followed by the article URL, without feed tracking
-  parameters. Each story also has **Archive ↗** and a publisher original link. Archive availability is not
-  verified: archive.ph may show a CAPTCHA or have no saved copy, so there is no verification tick.
-- DN and NRK links open the publisher directly. DN uses your existing browser subscription session.
+- All story and paper links open the publisher directly.
+- When opened as a Home Screen app on iPhone/iPad, website links use Orion's URL scheme (`orion://open-url?url=…`)
+  so they open directly in Orion instead of Safari's in-app viewer. You can toggle this in the footer.
 - The build fetches public headlines and summaries, never full article text.

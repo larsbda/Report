@@ -9,6 +9,21 @@ const store = {
 const $ = s => document.querySelector(s);
 const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '#';
+const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_STANDALONE = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const openInOrion = () => {
+  const pref = store.get('mr-orion', null);
+  return pref === null ? (IS_IOS && IS_STANDALONE) : Boolean(pref);
+};
+function linkAttrs(url) {
+  const safe = safeUrl(url);
+  if (safe === '#') return 'href="#"';
+  // iOS Home Screen web apps ignore the default browser and open https:// links in Safari's in-app viewer.
+  // Orion's URL scheme hands links directly to Orion (omit target="_blank", which breaks schemes in standalone mode).
+  if (openInOrion()) return `href="${escHtml(`orion://open-url?url=${encodeURIComponent(safe)}`)}"`;
+  return `href="${escHtml(safe)}" target="_blank" rel="noopener noreferrer"`;
+}
 
 // ---------- crypto ----------
 const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -269,32 +284,16 @@ const TOPIC_LABEL = { economy: 'Economy', finance: 'Finance', ai: 'AI', politics
 
 function storyHtml(it, { showImage = true } = {}) {
   const src = DATA.sources.find(s => s.id === it.source);
-  const archiveHost = { wsj: 'wsj.com', ft: 'ft.com', zeit: 'zeit.de' }[it.source];
-  let archive = null;
-  if (archiveHost) {
-    try {
-      const url = new URL(it.link);
-      if (/^https?:$/.test(url.protocol) && [archiveHost, `www.${archiveHost}`].includes(url.hostname)
-        && !url.username && !url.password && !url.port && url.pathname !== '/') {
-        // Archive lookups use the article URL, without feed tracking parameters.
-        archive = `https://archive.ph/newest/https://${url.host}${url.pathname}`;
-      }
-    } catch { /* Invalid article URL: keep the safe publisher fallback. */ }
-  }
-  const links = archive ? `<div class="story-links">
-    <a href="${escHtml(archive)}" target="_blank" rel="noopener noreferrer" data-link="${escHtml(it.link)}" title="Look for an archived copy; availability is not verified">Archive ↗</a>
-    <a href="${escHtml(safeUrl(it.link))}" target="_blank" rel="noopener noreferrer" data-link="${escHtml(it.link)}">${escHtml(src?.short || it.source.toUpperCase())} original</a>
-  </div>` : '';
   const chips = (it.topics || []).map(t => `<span class="chip">${TOPIC_LABEL[t] || t}</span>`).join('');
   const img = showImage && it.image ? `<img src="${escHtml(safeUrl(it.image))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
   return `<li class="story${readSet.has(it.link) ? ' read' : ''}">
-    <a href="${escHtml(archive || safeUrl(it.link))}" target="_blank" rel="noopener noreferrer" data-link="${escHtml(it.link)}">
+    <a ${linkAttrs(it.link)} data-link="${escHtml(it.link)}">
       <div class="story-body">
         <div class="meta"><span class="src src-${it.source}">${escHtml(src?.short || it.source)}</span><span>${ago(it.published)}</span>${chips}</div>
         <h3>${escHtml(it.title)}</h3>
         ${it.desc ? `<p>${escHtml(it.desc)}</p>` : ''}
       </div>${img}
-    </a>${links}</li>`;
+    </a></li>`;
 }
 
 function renderNews() {
@@ -321,7 +320,7 @@ function renderPapers() {
   $('#papers').innerHTML = list.map(p => {
     const authors = p.authors.slice(0, 3).join(', ') + (p.authors.length > 3 ? ' et al.' : '');
     return `<li class="paper${readSet.has(p.link) ? ' read' : ''}">
-      <a href="${escHtml(safeUrl(p.link))}" target="_blank" rel="noopener noreferrer" data-link="${escHtml(p.link)}">
+      <a ${linkAttrs(p.link)} data-link="${escHtml(p.link)}">
         <div class="meta">${p.categories.map(c => `<span class="chip">${escHtml(c)}</span>`).join('')}</div>
         <h3>${escHtml(p.title)}</h3>
         <p class="authors">${escHtml(authors)}</p>
@@ -330,12 +329,22 @@ function renderPapers() {
   }).join('');
 }
 
+function renderOrionToggle() {
+  const btn = $('#toggle-orion'), sep = $('#toggle-orion-sep');
+  if (!btn) return;
+  const show = IS_IOS || store.get('mr-orion', null) !== null;
+  btn.hidden = !show;
+  if (sep) sep.hidden = !show;
+  if (show) btn.textContent = openInOrion() ? 'Open links in Orion: On' : 'Open links in Orion: Off';
+}
+
 function renderAll() {
   renderHeader();
   renderTodos(DATA.todos);
   renderCalendar(DATA.calendar);
   renderNews();
   renderPapers();
+  renderOrionToggle();
   $('#updated').textContent = `Report updated ${ago(DATA.generated)}`;
 }
 
@@ -371,6 +380,11 @@ $('#lock-form').addEventListener('submit', async e => {
 
 $('#lock-btn').addEventListener('click', () => { store.del('mr-pass'); DATA = null; $('#pass').value = ''; showLock(); });
 $('#change-loc').addEventListener('click', changeLocation);
+$('#toggle-orion').addEventListener('click', () => {
+  store.set('mr-orion', !openInOrion());
+  renderOrionToggle();
+  if (DATA) { renderNews(); renderPapers(); }
+});
 // ↻ reloads the whole app, so it picks up new app code as well as the latest report.
 $('#refresh').addEventListener('click', () => {
   $('#refresh').classList.add('spin');
